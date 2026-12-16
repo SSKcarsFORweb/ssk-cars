@@ -101,6 +101,7 @@ const Icon = ({ name, size = 20, className = "" }: { name: string; size?: number
     logout: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16,17 21,12 16,7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>,
     youtube: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22.54 6.42a2.78 2.78 0 00-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.42a2.78 2.78 0 00-1.94 2C1 8.11 1 12 1 12s0 3.89.46 5.58a2.78 2.78 0 001.94 2c1.72.42 8.6.42 8.6.42s6.88 0 8.6-.42a2.78 2.78 0 001.94-2C23 15.89 23 12 23 12s0-3.89-.46-5.58z"/><polygon points="9.75 15.02 15.5 12 9.75 8.98 9.75 15.02"/></svg>,
     facebook: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg>,
+    share: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>,
   };
   return <span className={className}>{icons[name] || null}</span>;
 };
@@ -142,7 +143,72 @@ const Select = ({ label, options, value, onChange, required = false }: {
     </select>
   </div>
 );
+const shareCar = async (car: Car) => {
+  const url = `${window.location.origin}/car/${car.id}`;
+  const title = `${car.year} ${car.brand} ${car.model} - SSK CARS`;
+  const data = { title, text: `${title} | ₹${car.price.toLocaleString("en-IN")}`, url };
 
+  if (typeof navigator.share === "function" && (!navigator.canShare || navigator.canShare(data))) {
+    try {
+      await navigator.share(data);
+      return; // shared successfully
+    } catch (err) {
+      if ((err as DOMException)?.name === "AbortError") return; // user closed the sheet, do nothing
+      // any other error: fall through to the fallback menu
+    }
+  }
+  window.dispatchEvent(new CustomEvent("ssk-share-fallback", { detail: car }));
+};
+const ShareFallbackModal = ({ car, onClose }: { car: Car | null; onClose: () => void }) => {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => { setCopied(false); }, [car]);
+  if (!car) return null;
+
+  const url = `${window.location.origin}/car/${car.id}`;
+  const title = `${car.year} ${car.brand} ${car.model} - SSK CARS`;
+  const u = encodeURIComponent(url);
+  const t = encodeURIComponent(title);
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch {}
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const options = [
+    { name: "WhatsApp", href: `https://wa.me/?text=${t}%20${u}`, bg: "#25D366" },
+    { name: "Telegram", href: `https://t.me/share/url?url=${u}&text=${t}`, bg: "#229ED9" },
+    { name: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${u}`, bg: "#1877F2" },
+    { name: "Email", href: `mailto:?subject=${t}&body=${u}`, bg: "#6B7280" },
+  ];
+
+  return (
+    <Modal isOpen={true} onClose={onClose} title="Share this car">
+      <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#F3F4F6", borderRadius: 12, padding: "10px 10px 10px 14px", marginBottom: 16 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: "#374151", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{url}</div>
+        <button onClick={copyLink} style={{ flexShrink: 0, padding: "10px 16px", background: copied ? "#27AE60" : "#1A1A1A", color: "white", border: "none", borderRadius: 8, fontWeight: 800, fontSize: 12, letterSpacing: "0.5px", cursor: "pointer", fontFamily: "inherit" }}>
+          {copied ? "COPIED ✓" : "COPY LINK"}
+        </button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        {options.map(o => (
+          <a key={o.name} href={o.href} target={o.href.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" onClick={onClose}
+            style={{ background: o.bg, color: "white", textDecoration: "none", textAlign: "center", padding: "14px 8px", borderRadius: 10, fontWeight: 800, fontSize: 13, letterSpacing: "0.5px" }}>
+            {o.name}
+          </a>
+        ))}
+      </div>
+    </Modal>
+  );
+};
 // ─── CAR CARD ─────────────────────────────────────────────────────────────────
 const CarCard = ({ car, onViewDetails, onWhatsApp }: { 
   car: Car; 
@@ -171,32 +237,24 @@ const CarCard = ({ car, onViewDetails, onWhatsApp }: {
     <div style={{ textAlign: "center" }}><div style={{ fontSize: "12px", color: "#9CA3AF", fontWeight: 700, marginBottom: "4px", textTransform: "uppercase" }}>Fuel</div><div style={{ fontWeight: 700, fontSize: "14px", color: "#1A1A1A" }}>{car.fuel_type}</div></div>
     <div style={{ textAlign: "center" }}><div style={{ fontSize: "12px", color: "#9CA3AF", fontWeight: 700, marginBottom: "4px", textTransform: "uppercase" }}>Owner</div><div style={{ fontWeight: 700, fontSize: "14px", color: "#1A1A1A" }}>{car.owners}</div></div>
   </div>
-      <div style={{ display: "flex", gap: "12px", marginTop: "auto" }}>
+            <div style={{ display: "flex", gap: "8px", marginTop: "auto" }}>
         <button onClick={() => onViewDetails(car)} style={{ flex: 1, padding: "16px 0", background: "#000", color: "white", border: "none", borderRadius: 10, fontWeight: 700, fontSize: "14px", cursor: "pointer", textTransform: "uppercase", letterSpacing: "1px" }}>View Details</button>
-       <a 
-  href={`https://wa.me/919838122998?text=${encodeURIComponent(`Hi SSK CARS, I'm interested in the ${car.year} ${car.brand} ${car.model}.`)}`}
-  target="_blank" 
-  rel="noopener noreferrer"
-  onClick={(e) => { 
-    // This stops the parent card's "View Details" from triggering
-    e.stopPropagation(); 
-  }} 
-  style={{ 
-    width: "60px", 
-    height: "55px", 
-    background: "#25D366", 
-    color: "white", 
-    border: "none", 
-    borderRadius: 10, 
-    display: "flex", 
-    alignItems: "center", 
-    justifyContent: "center", 
-    cursor: "pointer",
-    textDecoration: "none" // Ensures no underline
-  }}
->
-  <Icon name="whatsapp" size={24} />
-</a>
+        <a
+          href={`https://wa.me/919838122998?text=${encodeURIComponent(`Hi SSK CARS, I'm interested in the ${car.year} ${car.brand} ${car.model}.`)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => { e.stopPropagation(); }}
+          style={{ width: "52px", height: "55px", flexShrink: 0, background: "#25D366", color: "white", border: "none", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", textDecoration: "none" }}
+        >
+          <Icon name="whatsapp" size={24} />
+        </a>
+        <button
+          onClick={(e) => { e.stopPropagation(); shareCar(car); }}
+          aria-label="Share this car"
+          style={{ width: "52px", height: "55px", flexShrink: 0, background: "#F3F4F6", color: "#1A1A1A", border: "none", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+        >
+          <Icon name="share" size={22} />
+        </button>
       </div>
     </div>
   </div>
@@ -1010,6 +1068,13 @@ const CarDetailPage = ({ car, setPage }: {
               <div style={{ position: "absolute", bottom: 16, right: 16, background: "rgba(0,0,0,0.6)", color: "white", fontSize: "12px", fontWeight: 700, padding: "5px 12px", borderRadius: 20, backdropFilter: "blur(4px)" }}>
                 {activeImg + 1} / {images.length}
               </div>
+                            <button
+                onClick={(e) => { e.stopPropagation(); shareCar(car); }}
+                aria-label="Share this car"
+                style={{ position: "absolute", top: 16, right: 16, width: 44, height: 44, borderRadius: "50%", background: "rgba(0,0,0,0.55)", backdropFilter: "blur(6px)", border: "1px solid rgba(255,255,255,0.25)", color: "white", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", zIndex: 10 }}
+              >
+                <Icon name="share" size={20} />
+              </button>
             </div>
             <div className="detail-thumbnails-row" style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 10, marginTop: "14px" }}>
               {images.slice(0, 6).map((img, i) => (
@@ -1068,38 +1133,29 @@ const CarDetailPage = ({ car, setPage }: {
               </div>
             </div>
 
-            {/* CTA Buttons */}
+                        {/* CTA Buttons */}
             <div style={{ padding: "14px 16px 16px", borderTop: "1px solid #F3F4F6", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", flexShrink: 0 }}>
-              <button 
-                onClick={() => window.open(`tel:${siteConfig.phones[0].number}`)} 
-                style={{ background: "#1A1A1A", color: "white", padding: "16px", borderRadius: "12px", border: "none", cursor: "pointer", fontWeight: 800, fontSize: "14px", letterSpacing: "1px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}
+              <button
+                onClick={() => window.open(`tel:${siteConfig.phones[0].number}`)}
+                style={{ height: "52px", padding: "0 16px", boxSizing: "border-box", background: "#1A1A1A", color: "white", borderRadius: "12px", border: "none", cursor: "pointer", fontWeight: 800, fontSize: "14px", letterSpacing: "1px", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", touchAction: "manipulation" }}
               >
                 <Icon name="phone" size={16} /> CALL
               </button>
-             <a 
-  href={`https://wa.me/919838122998?text=${encodeURIComponent(`Hi SSK CARS, I'm interested in the ${car.year} ${car.brand} ${car.model} listed for ₹${car.price.toLocaleString("en-IN")}.`)}`}
-  target="_blank" 
-  rel="noopener noreferrer" 
-  style={{ 
-    background: "#25D366", 
-    color: "white", 
-    padding: "16px", 
-    borderRadius: "12px", 
-    border: "none", 
-    cursor: "pointer", 
-    fontWeight: 800, 
-    fontSize: "14px", 
-    letterSpacing: "1px", 
-    display: "flex", 
-    alignItems: "center", 
-    justifyContent: "center", 
-    gap: "8px",
-    textDecoration: "none", // Critical for <a> tags
-    flex: 1 // Ensures it fills its half of the grid
-  }}
->
-  <Icon name="whatsapp" size={16} /> WHATSAPP
-</a>
+              <a
+                href={`https://wa.me/919838122998?text=${encodeURIComponent(`Hi SSK CARS, I'm interested in the ${car.year} ${car.brand} ${car.model} listed for ₹${car.price.toLocaleString("en-IN")}.`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ height: "52px", padding: "0 16px", boxSizing: "border-box", background: "#25D366", color: "white", borderRadius: "12px", border: "none", cursor: "pointer", fontWeight: 800, fontSize: "14px", letterSpacing: "1px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", textDecoration: "none", touchAction: "manipulation" }}
+              >
+                <Icon name="whatsapp" size={16} /> WHATSAPP
+              </a>
+              <button
+                onClick={() => shareCar(car)}
+                aria-label="Share this car"
+                style={{ gridColumn: "1 / -1", height: "52px", padding: "0 16px", boxSizing: "border-box", background: "white", color: "#1A1A1A", borderRadius: "12px", border: "2px solid #1A1A1A", cursor: "pointer", fontWeight: 800, fontSize: "14px", letterSpacing: "1px", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", touchAction: "manipulation" }}
+              >
+                <Icon name="share" size={16} /> SHARE
+              </button>
             </div>
           </div>
         </div>
@@ -2504,6 +2560,30 @@ const setPage = (p: string) => { setPageRaw(p); window.scrollTo({ top: 0, behavi
     };
     fetchCars();
   }, []);
+    const deepLinkDone = useRef(false);
+
+  // open the car from a shared link (?car=ID)
+  useEffect(() => {
+    if (carsLoading || deepLinkDone.current) return;
+    deepLinkDone.current = true;
+    const id = new URLSearchParams(window.location.search).get("car");
+    if (!id) return;
+    const found = cars.find(c => String(c.id) === id);
+    if (found) { setSelectedCar(found); setPageRaw("car-detail"); }
+  }, [carsLoading, cars]);
+
+  // keep the URL in sync, so a reload reopens the same car
+  useEffect(() => {
+    if (!deepLinkDone.current) return;
+    const url = page === "car-detail" && selectedCar ? `/?car=${selectedCar.id}` : "/";
+    window.history.replaceState({}, "", url);
+  }, [page, selectedCar]);
+    const [shareFallbackCar, setShareFallbackCar] = useState<Car | null>(null);
+  useEffect(() => {
+    const handler = (e: Event) => setShareFallbackCar((e as CustomEvent<Car>).detail);
+    window.addEventListener("ssk-share-fallback", handler);
+    return () => window.removeEventListener("ssk-share-fallback", handler);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -2640,6 +2720,7 @@ useEffect(() => {
       <main>{renderPage()}</main>
       {!isAdminPage && <Footer setPage={setPage} />}
       {!isAdminPage && <WhatsAppFloat />}
+      <ShareFallbackModal car={shareFallbackCar} onClose={() => setShareFallbackCar(null)} />
     </div>
   );
 }
